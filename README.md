@@ -73,6 +73,39 @@ node scripts/send-test.mjs /caminho/chave-ci-notifier.json
 Por padrão, **só quando lint, testes e build passam**. Para também avisar falhas e
 cancelamentos, adicione `only-success: false` no `with:` do job chamador.
 
+## Quantidade dinâmica de validações (`checks-json`)
+
+`notify-email.yml` e `notify-fcm.yml` aceitam um objeto `{"nome": "resultado"}` no input
+`checks-json`, no lugar de `lint`, `tests` e `build`:
+
+```yaml
+  notify-email:
+    needs: [unit, api, infra]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    permissions: {}
+    uses: Gabriel-br07/Y-ci/.github/workflows/notify-email.yml@<SHA-do-commit>
+    with:
+      only-success: false
+      checks-json: >-
+        {
+          "Testes unitários": "${{ needs.unit.result }}",
+          "API": "${{ needs.api.result }}",
+          "Infra": "${{ needs.infra.result }}"
+        }
+    secrets:
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      EMAIL_TO: ${{ secrets.EMAIL_TO }}
+      EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+```
+
+- De 1 a 50 validações, nomes de até 100 caracteres (no exemplo acima, sem aspas nem barra invertida).
+- Resultados aceitos: `success`, `failure`, `cancelled` e `skipped`.
+- Com `checks-json` preenchido, `lint`, `tests` e `build` são ignorados.
+- JSON inválido: nada é enviado e a execução mostra um aviso, sem reprovar o CI.
+- Com `only-success` (padrão), um job **pulado** também impede o envio.
+- Os nomes aparecem no e-mail e no push: não use informação sigilosa neles.
+- O push mostra até 8 validações, com as que falharam primeiro; o e-mail mostra todas.
+
 ## E-mail (Resend)
 
 `notify-email.yml` envia o resultado por e-mail, sem permissões no GitHub e sem reprovar o CI.

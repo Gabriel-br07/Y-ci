@@ -6,13 +6,17 @@ on:
   workflow_call:
     inputs:
       lint:
-        required: true
+        required: false
         type: string
       tests:
-        required: true
+        required: false
         type: string
       build:
-        required: true
+        required: false
+        type: string
+      checks-json:
+        description: 'Objeto {"nome": "resultado"}; substitui lint, tests e build'
+        required: false
         type: string
       author:
         description: Só notifica PRs deste login
@@ -42,7 +46,7 @@ jobs:
     if: >-
       github.event.pull_request.number &&
       github.event.pull_request.user.login == inputs.author &&
-      (!inputs.only-success ||
+      (!inputs.only-success || inputs.checks-json != '' ||
       (inputs.lint == 'success' && inputs.tests == 'success' && inputs.build == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -61,6 +65,8 @@ jobs:
           LINT: ${{ inputs.lint }}
           TESTS: ${{ inputs.tests }}
           BUILD: ${{ inputs.build }}
+          CHECKS_JSON: ${{ inputs.checks-json }}
+          ONLY_SUCCESS: ${{ inputs.only-success }}
         run: |
           const fs = require("node:fs");
 
@@ -91,7 +97,7 @@ jobs:
           function page(heading, checks, url) {
             const rows = checks.map(([name, result]) => {
               const [text, color, background] = label(result);
-              return `<tr><td style="padding:12px 0;border-top:1px solid #334155">🪐 ${name}</td>` +
+              return `<tr><td style="padding:12px 0;border-top:1px solid #334155">🪐 ${escape(name)}</td>` +
                 `<td align="right" style="padding:12px 0;border-top:1px solid #334155">` +
                 `<span style="padding:3px 12px;border-radius:999px;font-weight:600;color:${color};background:${background}">${escape(text)}</span></td></tr>`;
             }).join("");
@@ -111,14 +117,55 @@ jobs:
               `</td></tr></table></body></html>`;
           }
 
+          // checks-json tem prioridade; sem ele valem os inputs lint, tests e build.
+          function readChecks() {
+            if (!(env.CHECKS_JSON ?? "").trim()) {
+              const fixed = [["Lint", env.LINT], ["Testes", env.TESTS], ["Build", env.BUILD]];
+              if (fixed.some(([, result]) => !result)) {
+                throw new Error("informe checks-json ou lint, tests e build");
+              }
+              return fixed;
+            }
+            let value;
+            try {
+              value = JSON.parse(env.CHECKS_JSON);
+            } catch {
+              // A mensagem do JSON.parse cita trechos do conteúdo: não registrar.
+              throw new Error("checks-json não é um JSON válido");
+            }
+            const checks = value && typeof value === "object" && !Array.isArray(value)
+              ? Object.entries(value) : [];
+            if (checks.length === 0 || checks.length > 50) {
+              throw new Error("checks-json precisa ser um objeto com 1 a 50 validações");
+            }
+            const valid = ([name, result]) =>
+              name.trim() && name.length <= 100 && !/\p{Cc}/u.test(name) &&
+              typeof result === "string" && Object.hasOwn(LABELS, result);
+            if (!checks.every(valid)) {
+              throw new Error("checks-json: use nomes de até 100 caracteres e os resultados success, failure, cancelled ou skipped");
+            }
+            return checks;
+          }
+
           async function main() {
+            let checks;
+            try {
+              checks = readChecks();
+            } catch (error) {
+              warn(`E-mail não enviado: ${error.message}.`);
+              return;
+            }
+            if (env.ONLY_SUCCESS === "true" && !checks.every(([, result]) => result === "success")) {
+              console.log("Nada a enviar: only-success está ativo e há validação sem sucesso.");
+              return;
+            }
+
             const to = [...new Set((env.EMAIL_TO ?? "").split(/[\n,;]+/).map((a) => a.trim()).filter(Boolean))];
             if (!env.RESEND_API_KEY || to.length === 0) {
               warn("E-mail não enviado: configure os secrets RESEND_API_KEY e EMAIL_TO.");
               return;
             }
 
-            const checks = [["Lint", env.LINT], ["Testes", env.TESTS], ["Build", env.BUILD]];
             const heading = title(checks.map(([, result]) => result));
             const url = `https://github.com/${env.REPO}/pull/${env.PR}`;
 

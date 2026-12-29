@@ -6,13 +6,17 @@ on:
   workflow_call:
     inputs:
       lint:
-        required: true
+        required: false
         type: string
       tests:
-        required: true
+        required: false
         type: string
       build:
-        required: true
+        required: false
+        type: string
+      checks-json:
+        description: 'Objeto {"nome": "resultado"}; substitui lint, tests e build'
+        required: false
         type: string
       author:
         description: Só notifica PRs deste login
@@ -39,7 +43,7 @@ jobs:
     if: >-
       github.event.pull_request.number &&
       github.event.pull_request.user.login == inputs.author &&
-      (!inputs.only-success ||
+      (!inputs.only-success || inputs.checks-json != '' ||
       (inputs.lint == 'success' && inputs.tests == 'success' && inputs.build == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -57,6 +61,8 @@ jobs:
           LINT: ${{ inputs.lint }}
           TESTS: ${{ inputs.tests }}
           BUILD: ${{ inputs.build }}
+          CHECKS_JSON: ${{ inputs.checks-json }}
+          ONLY_SUCCESS: ${{ inputs.only-success }}
         run: |
           const crypto = require("node:crypto");
           const fs = require("node:fs");
@@ -71,6 +77,54 @@ jobs:
             if (results.includes("cancelled")) return "⚪ CI cancelado";
             if (results.every((r) => r === "success")) return "✅ CI passou";
             return "⚠️ Verificar o CI";
+          }
+
+          const LABELS = {
+            failure: "falhou",
+            cancelled: "cancelado",
+            skipped: "pulado",
+            success: "passou",
+          };
+
+          // Notificação mostra poucas linhas: problemas primeiro, nomes curtos.
+          function describe(checks) {
+            const order = Object.keys(LABELS);
+            const rank = (result) => (order.includes(result) ? order.indexOf(result) : 2);
+            const sorted = [...checks].sort((a, b) => rank(a[1]) - rank(b[1]));
+            const lines = sorted.slice(0, 8).map(([name, result]) =>
+              `${[...name].slice(0, 60).join("")}: ${LABELS[result] ?? result}`);
+            if (sorted.length > 8) lines.push(`e mais ${sorted.length - 8}`);
+            return lines.join("\n");
+          }
+
+          // checks-json tem prioridade; sem ele valem os inputs lint, tests e build.
+          function readChecks() {
+            if (!(env.CHECKS_JSON ?? "").trim()) {
+              const fixed = [["Lint", env.LINT], ["Testes", env.TESTS], ["Build", env.BUILD]];
+              if (fixed.some(([, result]) => !result)) {
+                throw new Error("informe checks-json ou lint, tests e build");
+              }
+              return fixed;
+            }
+            let value;
+            try {
+              value = JSON.parse(env.CHECKS_JSON);
+            } catch {
+              // A mensagem do JSON.parse cita trechos do conteúdo: não registrar.
+              throw new Error("checks-json não é um JSON válido");
+            }
+            const checks = value && typeof value === "object" && !Array.isArray(value)
+              ? Object.entries(value) : [];
+            if (checks.length === 0 || checks.length > 50) {
+              throw new Error("checks-json precisa ser um objeto com 1 a 50 validações");
+            }
+            const valid = ([name, result]) =>
+              name.trim() && name.length <= 100 && !/\p{Cc}/u.test(name) &&
+              typeof result === "string" && Object.hasOwn(LABELS, result);
+            if (!checks.every(valid)) {
+              throw new Error("checks-json: use nomes de até 100 caracteres e os resultados success, failure, cancelled ou skipped");
+            }
+            return checks;
           }
 
           async function accessToken(account) {
@@ -99,6 +153,18 @@ jobs:
           }
 
           async function main() {
+            let checks;
+            try {
+              checks = readChecks();
+            } catch (error) {
+              warn(`Push não enviado: ${error.message}.`);
+              return;
+            }
+            if (env.ONLY_SUCCESS === "true" && !checks.every(([, result]) => result === "success")) {
+              console.log("Nada a enviar: only-success está ativo e há validação sem sucesso.");
+              return;
+            }
+
             const fids = [...new Set((env.FIDS ?? "").split(/[\s,]+/).filter(Boolean))];
             if (!env.SERVICE_ACCOUNT || fids.length === 0) {
               warn("Push não enviado: configure os secrets FCM_SERVICE_ACCOUNT e FCM_FIDS.");
@@ -115,8 +181,8 @@ jobs:
 
             const token = await accessToken(account);
             const data = {
-              title: `${title([env.LINT, env.TESTS, env.BUILD])} · PR #${env.PR}`,
-              body: `${env.REPO}\nLint: ${env.LINT} · Testes: ${env.TESTS} · Build: ${env.BUILD}`,
+              title: `${title(checks.map(([, result]) => result))} · PR #${env.PR}`,
+              body: `${env.REPO}\n${describe(checks)}`,
               url: `https://github.com/${env.REPO}/pull/${env.PR}`,
               tag: `${env.REPO}#${env.PR}`,
             };

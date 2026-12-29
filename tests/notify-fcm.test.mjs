@@ -98,3 +98,49 @@ test("garantias de segurança do workflow", () => {
     assert.ok(workflow.includes(`inputs.${name} == 'success'`));
   }
 });
+
+const sentAny = (out) => out.includes("SENT ");
+const dynamic = JSON.stringify(
+  { "Guarda": "success", "Funções": "failure", "Esquema": "cancelled", "Infra": "skipped" });
+
+test("checks-json gera uma linha por validação e substitui os inputs fixos", () => {
+  const out = run({ CHECKS_JSON: dynamic, LINT: "", TESTS: "", BUILD: "" });
+  const shown = messages(out)[0].data.body;
+  for (const line of ["Guarda: passou", "Funções: falhou", "Esquema: cancelado", "Infra: pulado"]) {
+    assert.ok(shown.includes(line), line);
+  }
+  assert.doesNotMatch(shown, /Lint/);
+  assert.match(messages(out)[0].data.title, /falhou/);
+});
+
+test("only-success vale para checks-json", () => {
+  assert.equal(sentAny(run({ CHECKS_JSON: dynamic, ONLY_SUCCESS: "true" })), false);
+  assert.equal(sentAny(run({ CHECKS_JSON: '{"A":"skipped"}', ONLY_SUCCESS: "true" })), false);
+  assert.equal(sentAny(run({ CHECKS_JSON: '{"A":"success"}', ONLY_SUCCESS: "true" })), true);
+  assert.equal(sentAny(run({ CHECKS_JSON: dynamic, ONLY_SUCCESS: "false" })), true);
+});
+
+test("checks-json inválido: avisa, não envia e não repete o conteúdo", () => {
+  const invalid = [
+    "{segredo", "[]", "{}", "null", '"segredo"', '{"segredo":"ok"}', '{"segredo":["success"]}',
+    '{"segredo":{"result":"success"}}', '{" ":"success"}', '{"a\\nsegredo":"success"}',
+    JSON.stringify({ ["segredo".repeat(20)]: "success" }),
+    JSON.stringify(Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`segredo${i}`, "success"]))),
+  ];
+  for (const value of invalid) {
+    const out = run({ CHECKS_JSON: value });
+    assert.match(out, /::warning::.*checks-json/, value);
+    assert.equal(sentAny(out), false, value);
+    assert.doesNotMatch(out, /segredo/, value);
+  }
+  assert.match(run({ BUILD: "" }), /informe checks-json ou lint, tests e build/);
+});
+
+test("com muitas validações o push mostra as falhas primeiro e resume o resto", () => {
+  const checks = Object.fromEntries(
+    Array.from({ length: 50 }, (_, i) => [`Check ${i} ${"x".repeat(80)}`, i === 49 ? "failure" : "success"]));
+  const { data } = messages(run({ CHECKS_JSON: JSON.stringify(checks) }))[0];
+  assert.match(data.body.split("\n")[1], /^Check 49 .*: falhou$/);
+  assert.match(data.body, /e mais 42/);
+  assert.ok(Buffer.byteLength(JSON.stringify(data)) < 4000);
+});
