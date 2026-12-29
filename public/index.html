@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f1f5f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <title>YCatu CI Notifications</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <style>
+    /* Paleta índigo sobre tons de ardósia; acompanha o tema claro ou escuro do sistema. */
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#f1f5f9, #0f172a);
+      --card: light-dark(#ffffff, #1e293b);
+      --text: light-dark(#1e293b, #e2e8f0);
+      --muted: light-dark(#475569, #a7b4c6);
+      --border: light-dark(#cbd5e1, #334155);
+      --accent: light-dark(#4f46e5, #a5b4fc);
+      --on-accent: light-dark(#ffffff, #1e1b4b);
+    }
+    body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; color: var(--text); background: var(--bg); }
+    main { padding: 1.5rem; background: var(--card); border: 1px solid var(--border); border-radius: 1rem; }
+    h1 { margin: .5rem 0; font-size: 1.5rem; line-height: 1.25; text-align: center; }
+    h1 + p { text-align: center; color: var(--muted); }
+    #ios-help, .hint { padding: .75rem 1rem; font-size: .925rem; color: var(--muted); border-left: .25rem solid var(--accent); background: var(--bg); border-radius: .25rem; }
+    code { user-select: all; overflow-wrap: anywhere; color: var(--text); }
+    button, input { font: inherit; min-height: 2.75rem; padding: 0 1.25rem; border-radius: .5rem; border: 1px solid var(--border); color: var(--text); background: var(--bg); }
+    button { cursor: pointer; font-weight: 600; }
+    #subscribe { width: 100%; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+    #unsubscribe { width: 100%; }
+    button:disabled { opacity: .6; cursor: default; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    input { width: 100%; box-sizing: border-box; margin-bottom: .5rem; }
+    [hidden] { display: none; }
+    #output { white-space: pre-wrap; text-align: center; }
+    #output:empty { display: none; }
+    /* Órbita 3D: anel inclinado em perspectiva. Só transform é animado. */
+    .orbit { position: relative; width: 12rem; height: 7rem; margin: 0 auto; perspective: 28rem; transform-style: preserve-3d; }
+    .earth, .path, .moon { position: absolute; left: 50%; top: 50%; border-radius: 50%; translate: -50% -50%; }
+    .earth { width: 4rem; height: 4rem; background: radial-gradient(circle at 35% 30%, #bae6fd, #38bdf8 25%, #2563eb 55%, #172554); }
+    .path { width: 11rem; height: 11rem; box-sizing: border-box; border: 2px solid light-dark(#94a3b8, #64748b); transform-style: preserve-3d; transform: rotateZ(-14deg) rotateX(74deg); animation: orbit 6s linear infinite; }
+    /* A lua desfaz a rotação do anel para continuar redonda e de frente. */
+    .moon { top: 0; width: 1.5rem; height: 1.5rem; background: radial-gradient(circle at 35% 30%, #fff, #cbd5e1 35%, #64748b 75%, #334155); transform: rotateX(-74deg) rotateZ(14deg); animation: face 6s linear infinite; }
+    @keyframes orbit { from { transform: rotateZ(-14deg) rotateX(74deg) rotateZ(0turn); } to { transform: rotateZ(-14deg) rotateX(74deg) rotateZ(1turn); } }
+    @keyframes face { from { transform: rotateZ(0turn) rotateX(-74deg) rotateZ(14deg); } to { transform: rotateZ(-1turn) rotateX(-74deg) rotateZ(14deg); } }
+    @media (prefers-reduced-motion: reduce) { .path, .moon { animation: none; } }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="orbit" aria-hidden="true">
+      <div class="earth"></div>
+      <div class="path"><div class="moon"></div></div>
+    </div>
+    <h1>YCatu CI Notifications</h1>
+    <p>Receba o resultado do CI dos Pull Requests neste dispositivo.</p>
+
+    <p id="ios-help" hidden>
+      No iPhone ou iPad (iOS 16.4 ou superior): abra o menu Compartilhar,
+      escolha <strong>Adicionar à Tela de Início</strong> e abra o app pelo novo ícone.
+    </p>
+
+    <p class="hint">Antes de ativar, permita as notificações no navegador e no sistema.
+      Se o seu navegador tiver a opção de usar os <strong>serviços do Google para mensagens push</strong>,
+      ligue-a nas configurações de privacidade e reinicie o navegador.</p>
+
+    <button id="subscribe" type="button">Ativar notificações</button>
+    <button id="unsubscribe" type="button" hidden>Desativar notificações</button>
+
+    <p id="output" role="status"></p>
+
+    <section id="device" hidden>
+      <label for="fid">ID deste dispositivo (envie ao responsável pelo repositório)</label>
+      <input id="fid" readonly>
+      <button id="copy" type="button">Copiar ID</button>
+    </section>
+  </main>
+
+  <script src="/config.js"></script>
+  <script src="/notification.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

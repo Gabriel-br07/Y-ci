@@ -1,0 +1,159 @@
+name: Y-ci Push (FCM)
+
+# Envia o resultado do CI por push (Firebase Cloud Messaging) para os dispositivos
+# listados no secret FCM_FIDS. Independente do notify.yml (comentário no PR).
+on:
+  workflow_call:
+    inputs:
+      lint:
+        required: true
+        type: string
+      tests:
+        required: true
+        type: string
+      build:
+        required: true
+        type: string
+      author:
+        description: Só notifica PRs deste login
+        required: false
+        type: string
+        default: Gabriel-br07
+    secrets:
+      FCM_SERVICE_ACCOUNT:
+        description: JSON da conta de serviço que envia mensagens FCM
+        required: false
+      FCM_FIDS:
+        description: Firebase Installation IDs autorizados (um por linha ou separados por vírgula)
+        required: false
+
+permissions: {}
+
+jobs:
+  push:
+    if: github.event.pull_request.number && github.event.pull_request.user.login == inputs.author
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Falha de notificação nunca reprova o CI chamador.
+    continue-on-error: true
+
+    steps:
+      - name: Send push notification
+        shell: node {0}
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+          FIDS: ${{ secrets.FCM_FIDS }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LINT: ${{ inputs.lint }}
+          TESTS: ${{ inputs.tests }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+
+          const env = process.env;
+          const warn = (text) => console.log(`::warning::${text}`);
+          const request = (url, options) =>
+            fetch(url, { ...options, signal: AbortSignal.timeout(15000) });
+
+          function title(results) {
+            if (results.includes("failure")) return "❌ CI falhou";
+            if (results.includes("cancelled")) return "⚪ CI cancelado";
+            if (results.every((r) => r === "success")) return "✅ CI passou";
+            return "⚠️ Verificar o CI";
+          }
+
+          async function accessToken(account) {
+            const now = Math.floor(Date.now() / 1000);
+            const encode = (value) =>
+              Buffer.from(JSON.stringify(value)).toString("base64url");
+            const unsigned = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({
+              iss: account.client_email,
+              scope: "https://www.googleapis.com/auth/firebase.messaging",
+              aud: "https://oauth2.googleapis.com/token",
+              iat: now,
+              exp: now + 600,
+            })}`;
+            const signature = crypto
+              .sign("RSA-SHA256", Buffer.from(unsigned), account.private_key)
+              .toString("base64url");
+            const response = await request("https://oauth2.googleapis.com/token", {
+              method: "POST",
+              body: new URLSearchParams({
+                grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                assertion: `${unsigned}.${signature}`,
+              }),
+            });
+            if (!response.ok) throw new Error(`autenticação recusada (HTTP ${response.status})`);
+            return (await response.json()).access_token;
+          }
+
+          async function main() {
+            const fids = [...new Set((env.FIDS ?? "").split(/[\s,]+/).filter(Boolean))];
+            if (!env.SERVICE_ACCOUNT || fids.length === 0) {
+              warn("Push não enviado: configure os secrets FCM_SERVICE_ACCOUNT e FCM_FIDS.");
+              return;
+            }
+
+            let account;
+            try {
+              account = JSON.parse(env.SERVICE_ACCOUNT);
+            } catch {
+              // A mensagem do JSON.parse cita trechos do conteúdo: não registrar.
+              throw new Error("FCM_SERVICE_ACCOUNT não é um JSON válido");
+            }
+
+            const token = await accessToken(account);
+            const data = {
+              title: `${title([env.LINT, env.TESTS, env.BUILD])} · PR #${env.PR}`,
+              body: `${env.REPO}\nLint: ${env.LINT} · Testes: ${env.TESTS} · Build: ${env.BUILD}`,
+              url: `https://github.com/${env.REPO}/pull/${env.PR}`,
+              tag: `${env.REPO}#${env.PR}`,
+            };
+
+            let sent = 0;
+            // O FID nunca vai para o log: cada dispositivo é identificado pela posição.
+            for (const [index, fid] of fids.entries()) {
+              const device = `Dispositivo ${index + 1}`;
+              try {
+                const response = await request(
+                  `https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,
+                  {
+                    method: "POST",
+                    headers: {
+                      authorization: `Bearer ${token}`,
+                      "content-type": "application/json",
+                    },
+                    // Só "data": o SDK ignora cliques em links de outro domínio.
+                    body: JSON.stringify({
+                      message: {
+                        fid,
+                        data,
+                        webpush: { headers: { TTL: "86400", Urgency: "high" } },
+                      },
+                    }),
+                  },
+                );
+                if (response.ok) {
+                  sent++;
+                  continue;
+                }
+                const { error } = await response.json().catch(() => ({}));
+                const code = error?.details?.find((d) => d.errorCode)?.errorCode ?? error?.status;
+                warn(
+                  code === "UNREGISTERED"
+                    ? `${device}: não está mais registrado; remova-o de FCM_FIDS.`
+                    : `${device}: falha no envio (HTTP ${response.status} ${code ?? ""}).`,
+                );
+              } catch (error) {
+                warn(`${device}: falha no envio (${error.name}).`);
+              }
+            }
+
+            const summary = `Push FCM: ${sent} de ${fids.length} dispositivo(s) aceitos pelo FCM.`;
+            console.log(summary);
+            if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+          }
+
+          main().catch((error) => warn(`Push não enviado: ${error.message}.`));
