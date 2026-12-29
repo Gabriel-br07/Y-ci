@@ -1,0 +1,73 @@
+name: Y-ci Notification
+
+on:
+  workflow_call:
+    inputs:
+      lint:
+        required: true
+        type: string
+
+      tests:
+        required: true
+        type: string
+
+      build:
+        required: true
+        type: string
+
+      manager:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.event.pull_request.number
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Notify manager
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          MANAGER: ${{ inputs.manager }}
+          LINT: ${{ inputs.lint }}
+          TESTS: ${{ inputs.tests }}
+          BUILD: ${{ inputs.build }}
+
+        run: |
+          if [[ "$LINT" == "success" &&
+                "$TESTS" == "success" &&
+                "$BUILD" == "success" ]]; then
+            STATUS="✅ Todas as validações passaram"
+          else
+            STATUS="⚠️ Verificar as validações"
+          fi
+
+          MESSAGE=$(cat <<EOF
+          ## Y-ci — CI Report
+
+          @$MANAGER
+
+          **Autor:** @$AUTHOR
+          **PR:** #$PR
+
+          | Validação | Resultado |
+          |---|---|
+          | Lint | $LINT |
+          | Testes | $TESTS |
+          | Build | $BUILD |
+
+          **$STATUS**
+          EOF
+          )
+
+          gh pr comment "$PR" \
+            --repo "$REPO" \
+            --body "$MESSAGE"
