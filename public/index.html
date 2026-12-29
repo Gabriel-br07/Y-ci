@@ -14,13 +14,14 @@
     /* Paleta índigo sobre tons de ardósia; acompanha o tema claro ou escuro do sistema. */
     :root {
       color-scheme: light dark;
-      --bg: light-dark(#f1f5f9, #0f172a);
-      --card: light-dark(#ffffff, #1e293b);
-      --text: light-dark(#1e293b, #e2e8f0);
-      --muted: light-dark(#475569, #a7b4c6);
-      --border: light-dark(#cbd5e1, #334155);
-      --accent: light-dark(#4f46e5, #a5b4fc);
-      --on-accent: light-dark(#ffffff, #1e1b4b);
+      --bg: #f1f5f9; --card: #ffffff; --text: #1e293b; --muted: #475569;
+      --border: #cbd5e1; --accent: #4f46e5; --on-accent: #ffffff; --ring: #94a3b8;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a; --card: #1e293b; --text: #e2e8f0; --muted: #a7b4c6;
+        --border: #334155; --accent: #a5b4fc; --on-accent: #1e1b4b; --ring: #64748b;
+      }
     }
     body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; color: var(--text); background: var(--bg); }
     main { padding: 1.5rem; background: var(--card); border: 1px solid var(--border); border-radius: 1rem; }
@@ -37,17 +38,21 @@
     input { width: 100%; box-sizing: border-box; margin-bottom: .5rem; }
     [hidden] { display: none; }
     #output { white-space: pre-wrap; text-align: center; }
-    #output:empty { display: none; }
     /* Órbita 3D: anel inclinado em perspectiva. Só transform é animado. */
     .orbit { position: relative; width: 12rem; height: 7rem; margin: 0 auto; perspective: 28rem; transform-style: preserve-3d; }
     .earth, .path, .moon { position: absolute; left: 50%; top: 50%; border-radius: 50%; translate: -50% -50%; }
     .earth { width: 4rem; height: 4rem; background: radial-gradient(circle at 35% 30%, #bae6fd, #38bdf8 25%, #2563eb 55%, #172554); }
-    .path { width: 11rem; height: 11rem; box-sizing: border-box; border: 2px solid light-dark(#94a3b8, #64748b); transform-style: preserve-3d; transform: rotateZ(-14deg) rotateX(74deg); animation: orbit 6s linear infinite; }
+    .path { width: 11rem; height: 11rem; box-sizing: border-box; border: 2px solid var(--ring); transform-style: preserve-3d; transform: rotateZ(-14deg) rotateX(74deg); animation: orbit 6s linear infinite; }
     /* A lua desfaz a rotação do anel para continuar redonda e de frente. */
     .moon { top: 0; width: 1.5rem; height: 1.5rem; background: radial-gradient(circle at 35% 30%, #fff, #cbd5e1 35%, #64748b 75%, #334155); transform: rotateX(-74deg) rotateZ(14deg); animation: face 6s linear infinite; }
     @keyframes orbit { from { transform: rotateZ(-14deg) rotateX(74deg) rotateZ(0turn); } to { transform: rotateZ(-14deg) rotateX(74deg) rotateZ(1turn); } }
     @keyframes face { from { transform: rotateZ(0turn) rotateX(-74deg) rotateZ(14deg); } to { transform: rotateZ(-1turn) rotateX(-74deg) rotateZ(14deg); } }
-    @media (prefers-reduced-motion: reduce) { .path, .moon { animation: none; } }
+    /* Parada, a lua fica de lado para não sumir atrás da Terra. */
+    @media (prefers-reduced-motion: reduce) {
+      .path, .moon { animation: none; }
+      .path { transform: rotateZ(-14deg) rotateX(74deg) rotateZ(.25turn); }
+      .moon { transform: rotateZ(-.25turn) rotateX(-74deg) rotateZ(14deg); }
+    }
   </style>
 </head>
 <body>

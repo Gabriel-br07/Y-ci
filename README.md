@@ -68,6 +68,44 @@ Envio real para um único dispositivo de teste (o comando pede o ID; mantenha a 
 node scripts/send-test.mjs /caminho/chave-ci-notifier.json
 ```
 
+## Quando o push e o e-mail são enviados
+
+Por padrão, **só quando lint, testes e build passam**. Para também avisar falhas e
+cancelamentos, adicione `only-success: false` no `with:` do job chamador.
+
+## E-mail (Resend)
+
+`notify-email.yml` envia o resultado por e-mail, sem permissões no GitHub e sem reprovar o CI.
+
+Secrets no repositório **chamador**:
+
+- `RESEND_API_KEY`: chave do Resend, só com permissão de envio;
+- `EMAIL_TO`: destinatários, separados por vírgula ou um por linha;
+- `EMAIL_FROM` (opcional): remetente em um domínio verificado no Resend. Sem domínio
+  verificado, o Resend só entrega para o e-mail da própria conta.
+
+```yaml
+  notify-email:
+    needs: [lint, tests, build]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    permissions: {}
+    uses: Gabriel-br07/Y-ci/.github/workflows/notify-email.yml@<SHA-do-commit>
+    with:
+      lint: ${{ needs.lint.result }}
+      tests: ${{ needs.tests.result }}
+      build: ${{ needs.build.result }}
+      author: Gabriel-br07
+    secrets:
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      EMAIL_TO: ${{ secrets.EMAIL_TO }}
+      EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+```
+
+A animação do topo é `public/email/orbit.gif`, servida pelo Hosting (publique antes de
+enviar). Para regerar: `node scripts/build-email-gif.mjs`.
+
+O plano gratuito permite 100 e-mails por dia e 3.000 por mês, contando cada destinatário.
+
 ## Comportamento do comentário no PR
 
 - Um novo comentário só é publicado quando algum resultado muda.

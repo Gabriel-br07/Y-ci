@@ -1,0 +1,160 @@
+name: Y-ci E-mail (Resend)
+
+# Envia o resultado do CI por e-mail. Independente do notify.yml (comentário no PR)
+# e do notify-fcm.yml (push).
+on:
+  workflow_call:
+    inputs:
+      lint:
+        required: true
+        type: string
+      tests:
+        required: true
+        type: string
+      build:
+        required: true
+        type: string
+      author:
+        description: Só notifica PRs deste login
+        required: false
+        type: string
+        default: Gabriel-br07
+      only-success:
+        description: Só notifica quando lint, testes e build passam
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      RESEND_API_KEY:
+        description: Chave de API do Resend (basta a permissão de envio)
+        required: false
+      EMAIL_TO:
+        description: Destinatários (um por linha ou separados por vírgula, até 50)
+        required: false
+      EMAIL_FROM:
+        description: Remetente em domínio verificado; sem ele usa onboarding@resend.dev
+        required: false
+
+permissions: {}
+
+jobs:
+  email:
+    if: >-
+      github.event.pull_request.number &&
+      github.event.pull_request.user.login == inputs.author &&
+      (!inputs.only-success ||
+      (inputs.lint == 'success' && inputs.tests == 'success' && inputs.build == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Falha de notificação nunca reprova o CI chamador.
+    continue-on-error: true
+
+    steps:
+      - name: Send e-mail notification
+        shell: node {0}
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LINT: ${{ inputs.lint }}
+          TESTS: ${{ inputs.tests }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          const fs = require("node:fs");
+
+          const env = process.env;
+          const warn = (text) => console.log(`::warning::${text}`);
+
+          function title(results) {
+            if (results.includes("failure")) return "❌ CI falhou";
+            if (results.includes("cancelled")) return "⚪ CI cancelado";
+            if (results.every((r) => r === "success")) return "✅ CI passou";
+            return "⚠️ Verificar o CI";
+          }
+
+          const LABELS = {
+            success: ["passou", "#166534", "#dcfce7"],
+            failure: ["falhou", "#991b1b", "#fee2e2"],
+            cancelled: ["cancelado", "#334155", "#e2e8f0"],
+            skipped: ["pulado", "#854d0e", "#fef9c3"],
+          };
+          const label = (result) => LABELS[result] ?? [result, "#334155", "#e2e8f0"];
+          const escape = (value) =>
+            String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+          // Imagens ficam no Hosting: e-mail não roda script nem, em geral, animação CSS.
+          const ASSETS = "https://ycatu-ci.web.app/email";
+
+          // Estilos inline e tabelas: é o que os leitores de e-mail respeitam.
+          function page(heading, checks, url) {
+            const rows = checks.map(([name, result]) => {
+              const [text, color, background] = label(result);
+              return `<tr><td style="padding:12px 0;border-top:1px solid #334155">🪐 ${name}</td>` +
+                `<td align="right" style="padding:12px 0;border-top:1px solid #334155">` +
+                `<span style="padding:3px 12px;border-radius:999px;font-weight:600;color:${color};background:${background}">${escape(text)}</span></td></tr>`;
+            }).join("");
+            return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">` +
+              `<meta name="viewport" content="width=device-width, initial-scale=1">` +
+              `<meta name="color-scheme" content="dark"><title>${escape(heading)}</title></head>` +
+              `<body style="margin:0;padding:24px 12px;background:#020617;font-family:Arial,Helvetica,sans-serif;color:#e2e8f0">` +
+              `<table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" bgcolor="#0f172a" style="max-width:480px;background:#0f172a;border:1px solid #334155;border-radius:16px;overflow:hidden">` +
+              // Imagem decorativa; quem pede menos movimento recebe o quadro parado.
+              `<tr><td><picture><source media="(prefers-reduced-motion: reduce)" srcset="${ASSETS}/orbit.png">` +
+              `<img src="${ASSETS}/orbit.gif" width="480" alt="" style="display:block;width:100%;height:auto;border:0"></picture></td></tr>` +
+              `<tr><td style="padding:8px 24px 24px">` +
+              `<h1 style="margin:0 0 4px;font-size:24px;text-align:center;color:#ffffff">${escape(heading)}</h1>` +
+              `<p style="margin:0 0 20px;text-align:center;color:#a7b4c6">${escape(env.REPO)} · Pull Request #${escape(env.PR)}</p>` +
+              `<table width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;color:#e2e8f0">${rows}</table>` +
+              `<p style="margin:24px 0 0"><a href="${escape(url)}" style="display:block;padding:14px;border-radius:10px;background:#a5b4fc;color:#1e1b4b;font-weight:700;text-align:center;text-decoration:none">🚀 Abrir Pull Request</a></p>` +
+              `</td></tr></table></body></html>`;
+          }
+
+          async function main() {
+            const to = [...new Set((env.EMAIL_TO ?? "").split(/[\n,;]+/).map((a) => a.trim()).filter(Boolean))];
+            if (!env.RESEND_API_KEY || to.length === 0) {
+              warn("E-mail não enviado: configure os secrets RESEND_API_KEY e EMAIL_TO.");
+              return;
+            }
+
+            const checks = [["Lint", env.LINT], ["Testes", env.TESTS], ["Build", env.BUILD]];
+            const heading = title(checks.map(([, result]) => result));
+            const url = `https://github.com/${env.REPO}/pull/${env.PR}`;
+
+            const response = await fetch("https://api.resend.com/emails", {
+              method: "POST",
+              signal: AbortSignal.timeout(15000),
+              headers: {
+                authorization: `Bearer ${env.RESEND_API_KEY}`,
+                "content-type": "application/json",
+                // O Resend recusa requisições sem User-Agent.
+                "user-agent": "y-ci-notify",
+              },
+              body: JSON.stringify({
+                from: env.EMAIL_FROM || "Y-ci <onboarding@resend.dev>",
+                to,
+                subject: `${heading} · PR #${env.PR} · ${env.REPO}`,
+                html: page(heading, checks, url),
+                // Versão para leitores que não mostram HTML.
+                text: [
+                  ...checks.map(([name, result]) => `${name}: ${label(result)[0]}`),
+                  "",
+                  url,
+                ].join("\n"),
+              }),
+            });
+
+            if (!response.ok) {
+              // Só o código do erro: a mensagem do Resend pode citar endereços.
+              const { name } = await response.json().catch(() => ({}));
+              warn(`E-mail não enviado (HTTP ${response.status} ${name ?? ""}).`);
+              return;
+            }
+
+            const summary = `E-mail aceito pelo Resend para ${to.length} destinatário(s).`;
+            console.log(summary);
+            if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+          }
+
+          main().catch((error) => warn(`E-mail não enviado (${error.name}).`));

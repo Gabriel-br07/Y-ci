@@ -19,6 +19,11 @@ on:
         required: false
         type: string
         default: Gabriel-br07
+      only-success:
+        description: Só notifica quando lint, testes e build passam
+        required: false
+        type: boolean
+        default: true
     secrets:
       FCM_SERVICE_ACCOUNT:
         description: JSON da conta de serviço que envia mensagens FCM
@@ -31,7 +36,11 @@ permissions: {}
 
 jobs:
   push:
-    if: github.event.pull_request.number && github.event.pull_request.user.login == inputs.author
+    if: >-
+      github.event.pull_request.number &&
+      github.event.pull_request.user.login == inputs.author &&
+      (!inputs.only-success ||
+      (inputs.lint == 'success' && inputs.tests == 'success' && inputs.build == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Falha de notificação nunca reprova o CI chamador.

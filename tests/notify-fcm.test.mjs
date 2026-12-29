@@ -92,4 +92,9 @@ test("garantias de segurança do workflow", () => {
   assert.match(workflow, /user\.login == inputs\.author/);
   assert.match(workflow, /default: Gabriel-br07/);
   assert.match(workflow, /continue-on-error: true/);
+  // Por padrão, só notifica quando as três validações passam.
+  assert.match(workflow, /only-success:[\s\S]*?default: true/);
+  for (const name of ["lint", "tests", "build"]) {
+    assert.ok(workflow.includes(`inputs.${name} == 'success'`));
+  }
 });
