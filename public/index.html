@@ -53,6 +53,10 @@
       .path { transform: rotateZ(-14deg) rotateX(74deg) rotateZ(.25turn); }
       .moon { transform: rotateZ(-.25turn) rotateX(-74deg) rotateZ(14deg); }
     }
+    /* Aviso flutuante: fica na árvore de acessibilidade e só aparece com .show. */
+    #toast { position: fixed; left: 50%; bottom: 1.5rem; translate: -50% 0; width: max-content; max-width: calc(100% - 2rem); box-sizing: border-box; padding: .75rem 1.25rem; border-radius: 999px; font-weight: 600; color: var(--on-accent); background: var(--accent); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .3); opacity: 0; transform: translateY(1rem) scale(.95); pointer-events: none; transition: opacity .2s, transform .25s cubic-bezier(.2, 1.4, .4, 1); }
+    #toast.show { opacity: 1; transform: none; }
+    @media (prefers-reduced-motion: reduce) { #toast { transform: none; transition: opacity .2s; } }
   </style>
 </head>
 <body>
@@ -84,6 +88,8 @@
       <button id="copy" type="button">Copiar ID</button>
     </section>
   </main>
+
+  <div id="toast" role="status"></div>
 
   <script src="/config.js"></script>
   <script src="/notification.js"></script>

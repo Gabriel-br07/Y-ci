@@ -109,12 +109,28 @@ if (!(await isSupported())) {
   }
 }
 
+let toastTimer;
+
+function toast(text) {
+  const box = $("toast");
+  box.textContent = text;
+  box.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => box.classList.remove("show"), 2500);
+}
+
 $("copy").addEventListener("click", async () => {
+  const id = fidField.value.trim();
+  if (!id) return;
   try {
-    await navigator.clipboard.writeText(fidField.value);
-    status("ID copiado.");
+    await navigator.clipboard.writeText(id);
   } catch {
+    // Sem permissão para a Clipboard API: copia pela seleção do campo.
     fidField.select();
-    status("Copie o ID selecionado.");
+    if (!document.execCommand("copy")) {
+      toast("Não foi possível copiar. Copie o ID selecionado.");
+      return;
+    }
   }
+  toast("✓ ID copiado");
 });
